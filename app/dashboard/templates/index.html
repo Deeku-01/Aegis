@@ -417,13 +417,6 @@
         <p>Toggle phases ON to block attacks • Toggle OFF to allow attacks through (for testing)</p>
         <div class="toggle-group">
             <div class="toggle-item">
-                <span class="toggle-label">Phase 1: Normal Traffic</span>
-                <label class="toggle-switch">
-                    <input type="checkbox" id="toggle-phase-normal" checked>
-                    <span class="slider"></span>
-                </label>
-            </div>
-            <div class="toggle-item">
                 <span class="toggle-label">Phase 2: SQL Injection</span>
                 <label class="toggle-switch">
                     <input type="checkbox" id="toggle-phase-sqli" checked>
@@ -434,20 +427,6 @@
                 <span class="toggle-label">Phase 3: XSS Attacks</span>
                 <label class="toggle-switch">
                     <input type="checkbox" id="toggle-phase-xss" checked>
-                    <span class="slider"></span>
-                </label>
-            </div>
-            <div class="toggle-item">
-                <span class="toggle-label">Phase 4: Rate Limit Flood</span>
-                <label class="toggle-switch">
-                    <input type="checkbox" id="toggle-phase-rate-limit" checked>
-                    <span class="slider"></span>
-                </label>
-            </div>
-            <div class="toggle-item">
-                <span class="toggle-label">Phase 5: Bot Behavior</span>
-                <label class="toggle-switch">
-                    <input type="checkbox" id="toggle-phase-bot" checked>
                     <span class="slider"></span>
                 </label>
             </div>
@@ -515,6 +494,30 @@
                 <div class="loading">Loading offenders...</div>
             </div>
         </div>
+    </div>
+
+    <!-- Manual IP Ban Section -->
+    <div class="panel" style="margin-top: 24px;">
+        <h3>Manual IP Ban</h3>
+        <p style="color: #8b8b8b; font-size: 12px; margin-bottom: 16px;">
+            Manually ban an IP address. Banned IPs will be blocked from accessing the application.
+        </p>
+        <div style="display: flex; gap: 12px; align-items: flex-end;">
+            <div style="flex: 1;">
+                <label style="display: block; color: #8b8b8b; font-size: 11px; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">IP Address</label>
+                <input type="text" id="manual-ban-ip" placeholder="e.g., 192.168.1.100" 
+                       style="width: 100%; padding: 10px; background: #252a39; border: 1px solid #2a2f3e; border-radius: 6px; color: #ffffff; font-family: 'Courier New', monospace; font-size: 13px;">
+            </div>
+            <div style="flex: 1;">
+                <label style="display: block; color: #8b8b8b; font-size: 11px; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">Reason (optional)</label>
+                <input type="text" id="manual-ban-reason" placeholder="e.g., Manual ban for testing" 
+                       style="width: 100%; padding: 10px; background: #252a39; border: 1px solid #2a2f3e; border-radius: 6px; color: #ffffff; font-size: 13px;">
+            </div>
+            <button id="btn-manual-ban" class="btn-ban" style="padding: 10px 20px; cursor: pointer;">
+                Ban IP
+            </button>
+        </div>
+        <div id="manual-ban-message" style="margin-top: 12px; font-size: 12px;"></div>
     </div>
 
     <script>
@@ -672,6 +675,7 @@
                 
                 container.innerHTML = data.offenders.map(offender => {
                     const statusClass = offender.status === 'Banned' ? 'banned' : 'active';
+                    const ipEscaped = offender.ip.replace(/'/g, "\\'"); // Escape single quotes in IP
                     return `
                         <div class="offender-item">
                             <div class="offender-info">
@@ -681,8 +685,8 @@
                             <div>
                                 <span class="badge ${statusClass}">${offender.status}</span>
                                 ${offender.status === 'Banned' 
-                                    ? `<button class="btn-unban" onclick="unbanIP('${offender.ip}')">Unban</button>`
-                                    : `<button class="btn-ban" onclick="banIP('${offender.ip}')">Ban</button>`
+                                    ? `<button class="btn-unban" onclick="unbanIP('${ipEscaped}')">Unban</button>`
+                                    : `<button class="btn-ban" onclick="banIP('${ipEscaped}')">Ban</button>`
                                 }
                             </div>
                         </div>
@@ -699,11 +703,8 @@
                 const res = await fetch('/api/toggle-phase');
                 const phases = await res.json();
                 
-                document.getElementById('toggle-phase-normal').checked = phases.phase_normal !== false;
                 document.getElementById('toggle-phase-sqli').checked = phases.phase_sqli !== false;
                 document.getElementById('toggle-phase-xss').checked = phases.phase_xss !== false;
-                document.getElementById('toggle-phase-rate-limit').checked = phases.phase_rate_limit !== false;
-                document.getElementById('toggle-phase-bot').checked = phases.phase_bot !== false;
                 document.getElementById('toggle-phase-mixed').checked = phases.phase_mixed !== false;
                 document.getElementById('toggle-phase-post').checked = phases.phase_post !== false;
             } catch (e) {
@@ -714,15 +715,24 @@
         // Toggle phase
         async function togglePhase(phase, enabled) {
             try {
+                console.log(`[DASHBOARD] Toggling phase ${phase} to ${enabled}`);
                 const res = await fetch('/api/toggle-phase', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ phase, enabled })
                 });
                 const result = await res.json();
-                console.log(`Phase ${phase} ${enabled ? 'enabled (attacks blocked)' : 'disabled (attacks allowed)'}`);
+                console.log(`[DASHBOARD] Toggle response:`, result);
+                console.log(`[DASHBOARD] Phase ${phase} ${enabled ? 'ENABLED (attacks will be blocked)' : 'DISABLED (attacks will be allowed)'}`);
+                
+                // Verify the toggle was set correctly
+                const verifyRes = await fetch('/api/toggle-phase');
+                const verifyPhases = await verifyRes.json();
+                console.log(`[DASHBOARD] Verified phase states:`, verifyPhases);
+                console.log(`[DASHBOARD] ${phase} is now: ${verifyPhases[phase]}`);
             } catch (e) {
                 console.error('Error toggling phase:', e);
+                alert(`Error toggling phase: ${e.message}`);
             }
         }
 
@@ -752,23 +762,32 @@
         async function unbanIP(ip) {
             if (!confirm(`Unban IP ${ip}?`)) return;
             
+            console.log(`[DASHBOARD] Attempting to unban IP: ${ip}`);
+            
             try {
                 const res = await fetch('/api/unban-ip', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ ip })
                 });
+                
+                if (!res.ok) {
+                    throw new Error(`HTTP error! status: ${res.status}`);
+                }
+                
                 const result = await res.json();
+                console.log(`[DASHBOARD] Unban response:`, result);
+                
                 if (result.success) {
                     alert(`IP ${ip} unbanned successfully`);
-                    loadOffenders();
-                    loadMetrics();
+                    // Refresh data immediately
+                    await Promise.all([loadOffenders(), loadMetrics()]);
                 } else {
-                    alert(result.message || 'Failed to unban IP');
+                    alert(result.message || 'Failed to unban IP. IP may not be banned.');
                 }
             } catch (e) {
                 console.error('Error unbanning IP:', e);
-                alert('Failed to unban IP');
+                alert(`Failed to unban IP: ${e.message}`);
             }
         }
 
@@ -776,21 +795,69 @@
         window.banIP = banIP;
         window.unbanIP = unbanIP;
 
-        // Setup phase toggle listeners
-        document.getElementById('toggle-phase-normal').addEventListener('change', (e) => {
-            togglePhase('phase_normal', e.target.checked);
+        // Manual IP ban handler
+        document.getElementById('btn-manual-ban').addEventListener('click', async () => {
+            const ipInput = document.getElementById('manual-ban-ip');
+            const reasonInput = document.getElementById('manual-ban-reason');
+            const messageDiv = document.getElementById('manual-ban-message');
+            
+            const ip = ipInput.value.trim();
+            const reason = reasonInput.value.trim() || 'manual_ban';
+            
+            if (!ip) {
+                messageDiv.textContent = 'Please enter an IP address';
+                messageDiv.style.color = '#ff4757';
+                return;
+            }
+            
+            // Basic IP validation
+            const ipRegex = /^(\d{1,3}\.){3}\d{1,3}$/;
+            if (!ipRegex.test(ip)) {
+                messageDiv.textContent = 'Invalid IP address format';
+                messageDiv.style.color = '#ff4757';
+                return;
+            }
+            
+            try {
+                messageDiv.textContent = 'Banning IP...';
+                messageDiv.style.color = '#8b8b8b';
+                
+                const res = await fetch('/api/ban-ip', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ip, reason, duration_seconds: 3600 })
+                });
+                
+                const result = await res.json();
+                if (result.success) {
+                    messageDiv.textContent = `✓ IP ${ip} banned successfully`;
+                    messageDiv.style.color = '#2ecc71';
+                    ipInput.value = '';
+                    reasonInput.value = '';
+                    loadOffenders();
+                    loadMetrics();
+                    
+                    // Clear message after 3 seconds
+                    setTimeout(() => {
+                        messageDiv.textContent = '';
+                    }, 3000);
+                } else {
+                    messageDiv.textContent = result.message || 'Failed to ban IP';
+                    messageDiv.style.color = '#ff4757';
+                }
+            } catch (e) {
+                console.error('Error banning IP:', e);
+                messageDiv.textContent = 'Failed to ban IP: ' + e.message;
+                messageDiv.style.color = '#ff4757';
+            }
         });
+
+        // Setup phase toggle listeners
         document.getElementById('toggle-phase-sqli').addEventListener('change', (e) => {
             togglePhase('phase_sqli', e.target.checked);
         });
         document.getElementById('toggle-phase-xss').addEventListener('change', (e) => {
             togglePhase('phase_xss', e.target.checked);
-        });
-        document.getElementById('toggle-phase-rate-limit').addEventListener('change', (e) => {
-            togglePhase('phase_rate_limit', e.target.checked);
-        });
-        document.getElementById('toggle-phase-bot').addEventListener('change', (e) => {
-            togglePhase('phase_bot', e.target.checked);
         });
         document.getElementById('toggle-phase-mixed').addEventListener('change', (e) => {
             togglePhase('phase_mixed', e.target.checked);

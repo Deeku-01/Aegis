@@ -46,18 +46,25 @@ async def forward(
 ):
     ip = get_client_ip(request)
     toggles = getattr(request.app.state, "feature_toggles", {})
-    phase_toggles = getattr(request.app.state, "phase_toggles", {})
     
-    banned = await ban_manager.is_banned(ip)
-    if banned:
-        await log_event(settings.logging.db_path, ip, request.url.path, "blocked", "banned", 403)
-        return Response(status_code=403, content="banned")
+    # Get phase toggles - ensure it exists and is initialized
+    if not hasattr(request.app.state, "phase_toggles"):
+        request.app.state.phase_toggles = {
+            "phase_normal": True,
+            "phase_sqli": True,
+            "phase_xss": True,
+            "phase_rate_limit": True,
+            "phase_bot": True,
+            "phase_mixed": True,
+            "phase_post": True,
+        }
+    phase_toggles = request.app.state.phase_toggles
     
-    # Read and store body for rule engine inspection
+    # Read body early to detect phase before ban check
     body = await request.body()
     request.state.body = body
     
-    # Detect which phase this request belongs to
+    # Detect which phase this request belongs to (needed for ban check bypass)
     try:
         body_text = body.decode("utf-8", errors="ignore")
     except:
@@ -65,54 +72,114 @@ async def forward(
     
     detected_phase = PhaseDetector.detect_phase(request, body_text)
     
-    # Check if this phase is enabled (if disabled, bypass all security checks for this phase)
-    phase_enabled = phase_toggles.get(detected_phase, True)
+    # Debug: Print detected phase
+    print(f"[PROXY DEBUG] Detected phase: {detected_phase} for path: {request.url.path}")
     
-    if not phase_enabled:
-        # Phase is disabled - allow request through without security checks
-        # But still log it for monitoring
-        fire_and_forget(
-            log_event(
-                settings.logging.db_path,
-                ip,
-                request.url.path,
-                "allowed",
-                f"phase_bypass_{detected_phase}",
-                200,
-            )
-        )
-        # Forward request without security checks
-        headers = dict(request.headers)
-        url = f"{settings.backend_url.rstrip('/')}/{path}"
-        async with httpx.AsyncClient(follow_redirects=True) as client:
-            proxied = await client.request(
-                request.method,
-                url,
-                headers=headers,
-                content=body if body else None,
-                params=dict(request.query_params),
-            )
-        return Response(
-            content=proxied.content,
-            status_code=proxied.status_code,
-            headers=dict(proxied.headers),
-        )
-    
-    # Phase is enabled - proceed with normal security checks
+    # Check ban - but skip if this attack phase is disabled
+    # This allows attacks to pass when phase toggle is OFF, even if IP was previously banned
+    # For normal traffic, always check ban
+    if detected_phase == "phase_normal":
+        banned = await ban_manager.is_banned(ip)
+        if banned:
+            print(f"[PROXY DEBUG] IP {ip} is banned, blocking request")
+            await log_event(settings.logging.db_path, ip, request.url.path, "blocked", "banned", 403)
+            return Response(status_code=403, content="banned")
+    else:
+        # For attack phases, only check ban if phase is enabled
+        phase_enabled_for_ban = phase_toggles.get(detected_phase, True)
+        print(f"[PROXY DEBUG] Phase {detected_phase} enabled for ban check: {phase_enabled_for_ban}")
+        
+        if phase_enabled_for_ban:  # Only check ban if phase is enabled
+            banned = await ban_manager.is_banned(ip)
+            if banned:
+                print(f"[PROXY DEBUG] IP {ip} is banned, blocking request")
+                await log_event(settings.logging.db_path, ip, request.url.path, "blocked", "banned", 403)
+                return Response(status_code=403, content="banned")
+        else:
+            print(f"[PROXY DEBUG] Phase {detected_phase} is DISABLED - skipping ban check for IP {ip}")
     
     # Rule Engine Check (if enabled)
+    # Always run rule engine to detect attacks, then check phase toggle to decide if we block
     if toggles.get("rule_engine", True):
         verdict = await rule_engine.inspect(request)
         if verdict and verdict.get("action") == "block":
-            ban = await ban_manager.ban_ip(ip, verdict.get("message", "blocked"))
-            await log_event(settings.logging.db_path, ip, request.url.path, "blocked", verdict.get("message", "rule"), 403)
-            return Response(status_code=403, content=f"blocked: {ban['reason']}")
+            # Determine which phase this attack belongs to based on the attack message
+            attack_message = verdict.get("message", "").lower()
+            phase_to_check = None
+            
+            # Map attack types to phases based on attack message
+            attack_message_lower = attack_message.lower()
+            phase_to_check = None
+            
+            if "sql injection" in attack_message_lower:
+                phase_to_check = "phase_sqli"
+            elif "xss" in attack_message_lower or "cross-site" in attack_message_lower:
+                phase_to_check = "phase_xss"
+            elif "command injection" in attack_message_lower:
+                phase_to_check = "phase_mixed"
+            elif "path traversal" in attack_message_lower:
+                phase_to_check = "phase_mixed"
+            elif "ldap injection" in attack_message_lower:
+                phase_to_check = "phase_mixed"
+            elif "xxe" in attack_message_lower or "xml" in attack_message_lower:
+                phase_to_check = "phase_mixed"
+            elif "nosql injection" in attack_message_lower:
+                phase_to_check = "phase_mixed"
+            elif "template injection" in attack_message_lower or "ssti" in attack_message_lower:
+                phase_to_check = "phase_mixed"
+            else:
+                # Use detected phase as fallback
+                phase_to_check = detected_phase
+            
+            # Check if this attack phase is disabled
+            # Get the phase toggle state directly from the dictionary
+            # Default to True (blocking) if key doesn't exist
+            phase_enabled = phase_toggles.get(phase_to_check, True)
+            
+            # Debug logging
+            print(f"[WAF DEBUG] ========================================")
+            print(f"[WAF DEBUG] Attack detected: '{attack_message[:50]}'")
+            print(f"[WAF DEBUG] Mapped to phase: {phase_to_check}")
+            print(f"[WAF DEBUG] Phase toggle value: {phase_enabled} (type: {type(phase_enabled)})")
+            print(f"[WAF DEBUG] phase_enabled == False: {phase_enabled == False}")
+            print(f"[WAF DEBUG] phase_enabled is False: {phase_enabled is False}")
+            print(f"[WAF DEBUG] not phase_enabled: {not phase_enabled}")
+            print(f"[WAF DEBUG] All phase toggles: {phase_toggles}")
+            print(f"[WAF DEBUG] ========================================")
+            
+            # If phase is disabled (False), allow attack through
+            # If phase is enabled (True), block the attack
+            # Check: if phase_enabled is False (toggle is OFF), allow through
+            if phase_enabled is False:
+                # Phase toggle is OFF - allow this attack through (bypass blocking)
+                print(f"[WAF DEBUG] ✓✓✓ Phase {phase_to_check} is DISABLED (False) - ALLOWING attack through ✓✓✓")
+                fire_and_forget(
+                    log_event(
+                        settings.logging.db_path,
+                        ip,
+                        request.url.path,
+                        "allowed",
+                        f"phase_bypass_{phase_to_check}",
+                        200,
+                    )
+                )
+                # Continue processing - request will be forwarded to backend
+                # Don't return here, let it proceed to the forwarding section below
+            else:
+                # Phase toggle is ON (True) or not set (defaults to True) - block the attack
+                print(f"[WAF DEBUG] ✗✗✗ Phase {phase_to_check} is ENABLED ({phase_enabled}) - BLOCKING attack ✗✗✗")
+                # Only ban IP if phase is enabled - don't ban when phase is disabled
+                ban = await ban_manager.ban_ip(ip, verdict.get("message", "blocked"))
+                await log_event(settings.logging.db_path, ip, request.url.path, "blocked", verdict.get("message", "rule"), 403)
+                return Response(status_code=403, content=f"blocked: {ban['reason']}")
     
     # Rate Limiting Check (if enabled)
-    # Only check rate limiting if phase_rate_limit is enabled OR if it's a rate limit attack
+    # Always check rate limiting unless it's a rate_limit phase attack and that phase is disabled
     if toggles.get("rate_limiting", True):
-        # Check rate limit for rate_limit phase attacks
-        if detected_phase == "phase_rate_limit" or phase_toggles.get("phase_rate_limit", True):
+        # Skip rate limit check only if this is a rate_limit attack AND that phase is disabled
+        skip_rate_limit = (detected_phase == "phase_rate_limit" and not phase_toggles.get("phase_rate_limit", True))
+        
+        if not skip_rate_limit:
             limiter = get_rate_limiter(request)
             try:
                 await limiter.check(request)
@@ -124,8 +191,10 @@ async def forward(
     
     # Behavioral Analysis & Anomaly Detection (if enabled)
     features = await behaviour.capture(request)
-    # Only check anomaly for bot phase attacks
-    if detected_phase == "phase_bot" and phase_toggles.get("phase_bot", True) and toggles.get("behavioral_analysis", True) and toggles.get("bot_detection", True) and settings.anomaly.enabled:
+    # Skip anomaly check only if this is a bot phase attack AND that phase is disabled
+    skip_anomaly = (detected_phase == "phase_bot" and not phase_toggles.get("phase_bot", True))
+    
+    if not skip_anomaly and toggles.get("behavioral_analysis", True) and toggles.get("bot_detection", True) and settings.anomaly.enabled:
         # Require at least 5 requests before anomaly detection kicks in
         if features["rpm"] >= 5:
             score = anomaly.score(features)

@@ -263,6 +263,7 @@ async def api_toggle_phase(request: Request, toggle_req: TogglePhaseRequest):
     if toggle_req.phase not in valid_phases:
         raise HTTPException(status_code=400, detail=f"Invalid phase. Must be one of: {valid_phases}")
     
+    # Ensure phase_toggles exists
     if not hasattr(request.app.state, "phase_toggles"):
         request.app.state.phase_toggles = {
             "phase_normal": True,
@@ -274,12 +275,24 @@ async def api_toggle_phase(request: Request, toggle_req: TogglePhaseRequest):
             "phase_post": True,
         }
     
-    request.app.state.phase_toggles[toggle_req.phase] = toggle_req.enabled
+    # Set the toggle value - use the exact boolean value from the request
+    # When toggle is OFF, enabled will be False
+    # When toggle is ON, enabled will be True
+    enabled_value = toggle_req.enabled  # Keep as-is, don't convert with bool()
+    request.app.state.phase_toggles[toggle_req.phase] = enabled_value
+    
+    # Debug logging
+    print(f"[TOGGLE DEBUG] ========================================")
+    print(f"[TOGGLE DEBUG] Setting phase {toggle_req.phase}")
+    print(f"[TOGGLE DEBUG] Request enabled value: {toggle_req.enabled} (type: {type(toggle_req.enabled)})")
+    print(f"[TOGGLE DEBUG] Setting to: {enabled_value} (type: {type(enabled_value)})")
+    print(f"[TOGGLE DEBUG] All phases after update: {request.app.state.phase_toggles}")
+    print(f"[TOGGLE DEBUG] ========================================")
     
     return JSONResponse({
         "success": True,
         "phase": toggle_req.phase,
-        "enabled": toggle_req.enabled,
+        "enabled": enabled_value,
         "all_phases": request.app.state.phase_toggles
     })
 
@@ -297,6 +310,40 @@ async def api_get_phases(request: Request):
         "phase_post": True,
     })
     return JSONResponse(phases)
+
+
+@router.get("/api/debug-phase")
+async def api_debug_phase(request: Request, test_url: str = ""):
+    """Debug endpoint to test phase detection"""
+    from app.middleware.phase_detector import PhaseDetector
+    from fastapi import Request as FastAPIRequest
+    from starlette.requests import Request as StarletteRequest
+    
+    if not test_url:
+        return JSONResponse({"error": "Provide test_url parameter"})
+    
+    # Parse the test URL
+    from urllib.parse import urlparse, parse_qs
+    parsed = urlparse(test_url)
+    query_params = parse_qs(parsed.query)
+    
+    # Create a mock request
+    class MockRequest:
+        def __init__(self):
+            self.url = type('obj', (object,), {'path': parsed.path})()
+            self.query_params = type('obj', (object,), {'items': lambda: query_params.items()})()
+            self.method = "GET"
+    
+    mock_req = MockRequest()
+    detected = PhaseDetector.detect_phase(mock_req, "")
+    phase_enabled = getattr(request.app.state, "phase_toggles", {}).get(detected, True)
+    
+    return JSONResponse({
+        "test_url": test_url,
+        "detected_phase": detected,
+        "phase_enabled": phase_enabled,
+        "all_phases": getattr(request.app.state, "phase_toggles", {})
+    })
 
 
 @router.post("/api/ban-ip")
@@ -327,7 +374,9 @@ async def api_unban_ip(request: Request, ip_data: dict):
     if not ip:
         raise HTTPException(status_code=400, detail="IP address required")
     
+    print(f"[UNBAN DEBUG] Attempting to unban IP: {ip}")
     success = await ban_manager.unban_ip(ip)
+    print(f"[UNBAN DEBUG] Unban result: {success}")
     
     return JSONResponse({
         "success": success,

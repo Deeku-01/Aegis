@@ -17,14 +17,24 @@ class BanManager:
         return {"ip": ip, "reason": reason, "expires_at": expires_at}
 
     async def unban_ip(self, ip: str) -> bool:
-        """Unban an IP by setting all its active bans to expired"""
+        """Unban an IP by setting all its bans (active and expired) to expired"""
         import aiosqlite
         now_ts = int(time.time())
         async with aiosqlite.connect(self.db_path) as db:
-            # Set expires_at to past time to effectively unban (only for active bans)
+            # First check if there are any bans for this IP
             cursor = await db.execute(
-                "UPDATE bans SET expires_at = ? WHERE ip = ? AND expires_at > ?",
-                (now_ts - 1, ip, now_ts)
+                "SELECT COUNT(*) FROM bans WHERE ip = ?",
+                (ip,)
+            )
+            count = (await cursor.fetchone())[0]
+            
+            if count == 0:
+                return False
+            
+            # Set ALL bans for this IP to expired (both active and already expired)
+            cursor = await db.execute(
+                "UPDATE bans SET expires_at = ? WHERE ip = ?",
+                (now_ts - 1, ip)
             )
             await db.commit()
             return cursor.rowcount > 0

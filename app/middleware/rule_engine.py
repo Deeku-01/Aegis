@@ -94,7 +94,16 @@ class RuleEngine:
                         }
                     # Also check URL-encoded version of pattern
                     encoded_pattern = urllib.parse.quote(pattern_lower)
-                    if encoded_pattern.lower() in payload or pattern_lower in self._decode_url_encoded(payload):
+                    # Check both encoded pattern and decoded payload
+                    decoded_payload = self._decode_url_encoded(payload)
+                    if encoded_pattern.lower() in payload or pattern_lower in decoded_payload:
+                        return {
+                            "id": rule.get("id"),
+                            "message": rule.get("message"),
+                            "action": rule.get("action", "block"),
+                        }
+                    # Also check if pattern appears in any part of the decoded payload (handles spaces, etc.)
+                    if pattern_lower.replace(" ", "") in decoded_payload.replace(" ", ""):
                         return {
                             "id": rule.get("id"),
                             "message": rule.get("message"),

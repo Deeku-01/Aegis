@@ -12,7 +12,9 @@ class PhaseDetector:
     # SQL Injection patterns (Phase 2)
     SQLI_PATTERNS = [
         "' or 1=1", "' or '1'='1", "union select", "sleep(", "benchmark(",
-        "admin'--", "'; drop", "'; delete", "extractvalue(", "updatexml("
+        "admin'--", "'; drop", "'; delete", "extractvalue(", "updatexml(",
+        "or 1=1", "or '1'='1", "1' or", "1=1", "union", "select * from",
+        "drop table", "delete from", "insert into", "update set"
     ]
     
     # XSS patterns (Phase 3)
@@ -70,8 +72,12 @@ class PhaseDetector:
         # Combine and lowercase
         combined = "\n".join(payloads).lower()
         
-        # Check for SQL injection
-        has_sqli = any(pattern.lower() in combined for pattern in PhaseDetector.SQLI_PATTERNS)
+        # Check for SQL injection - check both raw and decoded patterns
+        # Also check for common SQL keywords that indicate injection attempts
+        has_sqli = (
+            any(pattern.lower() in combined for pattern in PhaseDetector.SQLI_PATTERNS) or
+            any(keyword in combined for keyword in ["union select", "or 1=1", "or '1'='1", "admin'--", "'; drop", "sleep(", "benchmark("])
+        )
         
         # Check for XSS
         has_xss = any(pattern.lower() in combined for pattern in PhaseDetector.XSS_PATTERNS)

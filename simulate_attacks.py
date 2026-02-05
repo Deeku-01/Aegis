@@ -179,14 +179,21 @@ def simulate_xss_attacks(count: int = 8, delay: float = 0.5):
     print(f"\n{Colors.RED}✗ XSS Attacks: {blocked_count}/{count} blocked from {attacker_ip}{Colors.RESET}\n")
     time.sleep(2)
 
-def simulate_rate_limit_flood(count: int = 15, delay: float = 0.1):
+def simulate_rate_limit_flood(count: int = 20, delay: float = 0.05):
     """Simulate rate limit flooding from a single attacker IP"""
     print_header("⚡ PHASE 4: Rate Limit Flood Attack")
-    print(f"{Colors.YELLOW}Sending {count} rapid requests from single IP to trigger rate limiting...{Colors.RESET}\n")
+    print(f"{Colors.CYAN}WHAT THIS TESTS:{Colors.RESET}")
+    print(f"  • Sends {count} rapid requests from a single IP ({Colors.YELLOW}0.05s delay{Colors.RESET})")
+    print(f"  • WAF should detect excessive request rate and return {Colors.RED}429 Rate Limited{Colors.RESET}")
+    print(f"  • After multiple violations, IP should be automatically banned")
+    print(f"  • {Colors.GREEN}Toggle 'Phase 4: Rate Limit Flood' OFF{Colors.RESET} to allow rapid requests through\n")
     
     blocked_count = 0
     rate_limited = 0
+    allowed_count = 0
     attacker_ip = ATTACKER_IPS[2]  # Use third attacker IP for rate limit flood
+    
+    print(f"{Colors.YELLOW}Sending {count} rapid requests from {attacker_ip}...{Colors.RESET}\n")
     
     for i in range(1, count + 1):
         result = send_request(f"{WAF_URL}/search?q=flood{i}", delay=delay, ip_address=attacker_ip)
@@ -196,22 +203,38 @@ def simulate_rate_limit_flood(count: int = 15, delay: float = 0.1):
             blocked_count += 1
         elif result["blocked"]:
             blocked_count += 1
+        else:
+            allowed_count += 1
         
-        status_icon = f"{Colors.RED}429{Colors.RESET}" if result["status"] == 429 else f"{result['status']}"
-        print(f"  Request #{i:2d} [{attacker_ip}] | Status: {status_icon} | {'RATE LIMITED' if result['status'] == 429 else 'OK'}")
+        # Show first few and last few requests, plus every 5th request
+        if i <= 3 or i > count - 3 or i % 5 == 0:
+            status_icon = f"{Colors.RED}429{Colors.RESET}" if result["status"] == 429 else f"{Colors.GREEN}{result['status']}{Colors.RESET}" if not result['blocked'] else f"{Colors.RED}{result['status']}{Colors.RESET}"
+            status_text = f"{Colors.RED}RATE LIMITED{Colors.RESET}" if result["status"] == 429 else f"{Colors.GREEN}ALLOWED{Colors.RESET}" if not result['blocked'] else f"{Colors.RED}BLOCKED{Colors.RESET}"
+            print(f"  Request #{i:2d} [{attacker_ip}] | Status: {status_icon} | {status_text}")
     
-    print(f"\n{Colors.YELLOW}⚡ Rate Limit: {rate_limited} rate-limited, {blocked_count}/{count} total blocked from {attacker_ip}{Colors.RESET}\n")
+    print(f"\n{Colors.CYAN}RESULTS:{Colors.RESET}")
+    print(f"  • {Colors.GREEN}Allowed: {allowed_count}{Colors.RESET} | {Colors.RED}Rate Limited (429): {rate_limited}{Colors.RESET} | {Colors.RED}Blocked: {blocked_count}{Colors.RESET}")
+    print(f"  • {Colors.YELLOW}Expected: Most requests should be rate-limited (429) when phase is ON{Colors.RESET}")
+    print(f"  • {Colors.YELLOW}When phase is OFF: All requests should be allowed (200){Colors.RESET}\n")
     time.sleep(3)  # Wait for ban to be visible
 
-def simulate_bot_behavior(count: int = 20, delay: float = 0.05):
+def simulate_bot_behavior(count: int = 25, delay: float = 0.05):
     """Simulate bot-like behavior from multiple bot IPs"""
-    print_header("🤖 PHASE 5: Bot Behavior Simulation")
-    print(f"{Colors.YELLOW}Simulating bot traffic ({count} rapid requests from bot IPs)...{Colors.RESET}\n")
+    print_header("🤖 PHASE 5: Bot Behavior Detection")
+    print(f"{Colors.CYAN}WHAT THIS TESTS:{Colors.RESET}")
+    print(f"  • Sends {count} rapid, repetitive requests from a single IP ({Colors.YELLOW}0.05s delay{Colors.RESET})")
+    print(f"  • Uses repetitive paths: /search, /admin, /login (bot-like pattern)")
+    print(f"  • WAF's anomaly detector should identify abnormal behavior patterns")
+    print(f"  • After detecting bot behavior, IP should be blocked")
+    print(f"  • {Colors.GREEN}Toggle 'Phase 5: Bot Behavior' OFF{Colors.RESET} to allow bot-like traffic through\n")
     
-    bot_paths = ["/search?q=test", "/search?q=query", "/admin", "/login"]
+    bot_paths = ["/search?q=test", "/search?q=query", "/admin", "/login", "/search?q=bot"]
     bot_ip = ATTACKER_IPS[3]  # Use fourth attacker IP for bot traffic
     
     blocked_count = 0
+    allowed_count = 0
+    
+    print(f"{Colors.YELLOW}Simulating bot traffic ({count} rapid requests from {bot_ip})...{Colors.RESET}\n")
     
     for i in range(count):
         path = random.choice(bot_paths)
@@ -219,17 +242,28 @@ def simulate_bot_behavior(count: int = 20, delay: float = 0.05):
         
         if result["blocked"]:
             blocked_count += 1
+        else:
+            allowed_count += 1
         
-        if i % 5 == 0:  # Print every 5th request
+        # Show first few, last few, and every 5th request
+        if i < 3 or i >= count - 3 or i % 5 == 0:
             print_attack(f"Bot request #{i+1}: {path} [{bot_ip}]", result["status"], result["blocked"])
     
-    print(f"\n{Colors.YELLOW}🤖 Bot Traffic: {blocked_count}/{count} blocked from {bot_ip}{Colors.RESET}\n")
+    print(f"\n{Colors.CYAN}RESULTS:{Colors.RESET}")
+    print(f"  • {Colors.GREEN}Allowed: {allowed_count}{Colors.RESET} | {Colors.RED}Blocked: {blocked_count}{Colors.RESET}")
+    print(f"  • {Colors.YELLOW}Expected: Bot behavior should be detected and blocked when phase is ON{Colors.RESET}")
+    print(f"  • {Colors.YELLOW}Note: Anomaly detection requires at least 5 requests before triggering{Colors.RESET}")
+    print(f"  • {Colors.YELLOW}When phase is OFF: All bot-like requests should be allowed (200){Colors.RESET}\n")
     time.sleep(2)
 
 def simulate_mixed_attacks(count: int = 5, delay: float = 0.4):
     """Simulate mixed attack types from different IPs"""
     print_header("🔀 PHASE 6: Mixed Attack Vectors")
-    print(f"{Colors.RED}Launching mixed attack combinations from different IPs...{Colors.RESET}\n")
+    print(f"{Colors.CYAN}WHAT THIS TESTS:{Colors.RESET}")
+    print(f"  • Combines multiple attack types in a single payload (e.g., SQLi + XSS)")
+    print(f"  • Tests WAF's ability to detect multiple attack patterns simultaneously")
+    print(f"  • Examples: SQL injection combined with XSS, Command injection + XSS")
+    print(f"  • {Colors.GREEN}Toggle 'Phase 6: Mixed Attacks' OFF{Colors.RESET} to allow mixed attacks through\n")
     
     mixed_payloads = [
         ("' OR 1=1--<script>alert('xss')</script>", "SQLi + XSS combo"),
@@ -240,23 +274,36 @@ def simulate_mixed_attacks(count: int = 5, delay: float = 0.4):
     ]
     
     blocked_count = 0
+    allowed_count = 0
     attacker_ip = ATTACKER_IPS[4]  # Use fifth attacker IP for mixed attacks
+    
+    print(f"{Colors.RED}Launching {count} mixed attack combinations from {attacker_ip}...{Colors.RESET}\n")
     
     for i, (payload, desc) in enumerate(mixed_payloads[:count], 1):
         result = send_request(f"{WAF_URL}/search?q={payload}", delay=delay, ip_address=attacker_ip)
         
         if result["blocked"]:
             blocked_count += 1
+        else:
+            allowed_count += 1
         
         print_attack(f"Mixed #{i}: {desc} [{attacker_ip}]", result["status"], result["blocked"])
+        print(f"    Payload: {Colors.YELLOW}{payload[:60]}...{Colors.RESET}")
     
-    print(f"\n{Colors.RED}✗ Mixed Attacks: {blocked_count}/{count} blocked from {attacker_ip}{Colors.RESET}\n")
+    print(f"\n{Colors.CYAN}RESULTS:{Colors.RESET}")
+    print(f"  • {Colors.GREEN}Allowed: {allowed_count}{Colors.RESET} | {Colors.RED}Blocked: {blocked_count}{Colors.RESET}")
+    print(f"  • {Colors.YELLOW}Expected: Mixed attacks should be blocked when phase is ON{Colors.RESET}")
+    print(f"  • {Colors.YELLOW}When phase is OFF: All mixed attacks should be allowed (200){Colors.RESET}\n")
     time.sleep(2)
 
 def simulate_post_attacks(count: int = 5, delay: float = 0.5):
     """Simulate POST-based attacks from different IP"""
     print_header("📮 PHASE 7: POST Request Attacks")
-    print(f"{Colors.RED}Testing POST-based attack vectors from different IP...{Colors.RESET}\n")
+    print(f"{Colors.CYAN}WHAT THIS TESTS:{Colors.RESET}")
+    print(f"  • Tests attacks sent via POST requests (form data, not URL parameters)")
+    print(f"  • WAF must inspect POST body content, not just query strings")
+    print(f"  • Examples: SQL injection in login forms, XSS in form fields")
+    print(f"  • {Colors.GREEN}Toggle 'Phase 7: POST Attacks' OFF{Colors.RESET} to allow POST-based attacks through\n")
     
     post_attacks = [
         ({"username": "admin", "password": "password"}, "Normal login", False),
@@ -267,17 +314,30 @@ def simulate_post_attacks(count: int = 5, delay: float = 0.5):
     ]
     
     blocked_count = 0
+    allowed_count = 0
     attacker_ip = ATTACKER_IPS[5]  # Use sixth attacker IP for POST attacks
+    
+    print(f"{Colors.RED}Testing {count} POST-based attack vectors from {attacker_ip}...{Colors.RESET}\n")
     
     for i, (data, desc, should_block) in enumerate(post_attacks[:count], 1):
         result = send_request(f"{WAF_URL}/login", method="POST", data=data, delay=delay, ip_address=attacker_ip)
         
         if result["blocked"]:
             blocked_count += 1
+        else:
+            allowed_count += 1
         
         print_attack(f"POST #{i}: {desc} [{attacker_ip}]", result["status"], result["blocked"])
+        if should_block:
+            # Show the attack payload
+            attack_field = "username" if "' OR" in str(data.get("username", "")) or "<script" in str(data.get("username", "")) else "password"
+            print(f"    Payload in {attack_field}: {Colors.YELLOW}{str(data.get(attack_field, ''))[:50]}...{Colors.RESET}")
     
-    print(f"\n{Colors.RED}✗ POST Attacks: {blocked_count}/{count} blocked from {attacker_ip}{Colors.RESET}\n")
+    print(f"\n{Colors.CYAN}RESULTS:{Colors.RESET}")
+    print(f"  • {Colors.GREEN}Allowed: {allowed_count}{Colors.RESET} | {Colors.RED}Blocked: {blocked_count}{Colors.RESET}")
+    print(f"  • {Colors.YELLOW}Expected: POST-based attacks should be blocked when phase is ON{Colors.RESET}")
+    print(f"  • {Colors.YELLOW}Note: First request (normal login) should always be allowed{Colors.RESET}")
+    print(f"  • {Colors.YELLOW}When phase is OFF: All POST attacks should be allowed (200){Colors.RESET}\n")
     time.sleep(2)
 
 def continuous_traffic(duration: int = 30, interval: float = 1.0):
