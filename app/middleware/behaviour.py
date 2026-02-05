@@ -2,6 +2,7 @@ import time
 from collections import defaultdict
 from fastapi import Request
 from app.utils.entropy import shannon_entropy
+from app.utils.ip_extractor import get_client_ip
 
 
 class BehaviourTracker:
@@ -9,7 +10,7 @@ class BehaviourTracker:
         self.features = defaultdict(lambda: {"count": 0, "errors": 0, "last_minute": []})
 
     async def capture(self, request: Request, status: int | None = None) -> dict:
-        ip = request.client.host if request.client else "unknown"
+        ip = get_client_ip(request)
         record = self.features[ip]
         now = time.time()
         record["last_minute"] = [t for t in record["last_minute"] if now - t < 60]

@@ -13,6 +13,7 @@ from app.middleware.rule_engine import RuleEngine
 from app.middleware.behaviour import BehaviourTracker
 from app.middleware.anomaly import AnomalyDetector
 from app.middleware.rate_limiter import RateLimiter
+from app.utils.ip_extractor import get_client_ip
 from pathlib import Path
 
 
@@ -38,11 +39,28 @@ async def startup_event():
     app.state.behaviour = BehaviourTracker()
     app.state.anomaly = AnomalyDetector(settings.anomaly.threshold)
     app.state.rate_limiter = RateLimiter(settings.rate_limit.requests, settings.rate_limit.per_seconds)
+    # Feature toggles for dashboard control
+    app.state.feature_toggles = {
+        "rule_engine": True,
+        "rate_limiting": True,
+        "bot_detection": True,  # Maps to anomaly detection
+        "behavioral_analysis": True,  # Maps to anomaly detection
+    }
+    # Phase toggles for attack phase control
+    app.state.phase_toggles = {
+        "phase_normal": True,
+        "phase_sqli": True,
+        "phase_xss": True,
+        "phase_rate_limit": True,
+        "phase_bot": True,
+        "phase_mixed": True,
+        "phase_post": True,
+    }
 
 
 @app.exception_handler(RateLimitExceeded)
 async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
-    ip = request.client.host if request.client else "unknown"
+    ip = get_client_ip(request)
     await log_event(settings.logging.db_path, ip, request.url.path, "blocked", "rate_limit", 429)
     return JSONResponse(status_code=429, content={"detail": "rate limit exceeded"})
 

@@ -4,7 +4,7 @@ rate_limit:
   per_seconds: 10
 anomaly:
   enabled: true
-  threshold: 0.65
+  threshold: 0.75  # Increased threshold to reduce false positives
 ban:
   duration_seconds: 300
 logging:

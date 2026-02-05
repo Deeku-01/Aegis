@@ -1,31 +1,314 @@
 rules:
+  # SQL Injection Detection
   - id: sql_injection_basic
     type: contains
     patterns:
+      # Classic SQL injection patterns
       - "' or 1=1"
+      - "' or 1=1--"
+      - "' or 1=1#"
       - "' or '1'='1"
+      - "' or '1'='1--"
+      - "' or '1'='1#"
+      - "or 1=1"
+      - "or 1=1--"
+      - "or '1'='1"
+      - "1' or '1'='1"
+      - "1' or '1'='1--"
+      - "admin'--"
+      - "admin'#"
+      - "admin'/*"
+      # UNION-based attacks
       - "union select"
+      - "union all select"
+      - "union select *"
+      - "union select null"
+      - "union select 1"
+      - "union select 1,2,3"
+      # Time-based blind SQLi
       - "sleep("
+      - "sleep("
+      - "waitfor delay"
       - "benchmark("
+      - "pg_sleep("
+      # Boolean-based blind SQLi
+      - "and 1=1"
+      - "and 1=2"
+      - "and 'a'='a"
+      - "and 'a'='b"
+      # Error-based SQLi
+      - "extractvalue("
+      - "updatexml("
+      - "exp(~("
+      # Stacked queries
+      - "';"
+      - "'; drop"
+      - "'; delete"
+      - "'; update"
+      - "'; insert"
+      - "'; exec"
+      - "'; execute"
+      # Comment-based bypasses
+      - "/*"
+      - "*/"
+      - "--"
+      - "#"
+      - "/*!"
+      # Function-based
+      - "char("
+      - "ascii("
+      - "substring("
+      - "concat("
+      - "cast("
+      - "convert("
     action: block
     message: SQL injection pattern detected
+
+  # XSS Detection
   - id: xss_basic
     type: contains
     patterns:
+      # Script tags
       - "<script"
-      - "onerror="
+      - "</script>"
+      - "<script>"
       - "javascript:"
+      - "javascript&#58;"
+      - "javascript%3a"
+      # Event handlers
+      - "onerror="
+      - "onload="
+      - "onclick="
+      - "onmouseover="
+      - "onfocus="
+      - "onblur="
+      - "onchange="
+      - "onsubmit="
+      - "onkeydown="
+      - "onkeyup="
+      - "onkeypress="
+      # HTML tags with events
+      - "<img"
+      - "<svg"
+      - "<iframe"
+      - "<body"
+      - "<input"
+      - "<textarea"
+      - "<select"
+      - "<form"
+      - "<link"
+      - "<style"
+      - "<meta"
+      # JavaScript functions
       - "document.cookie"
+      - "document.write"
+      - "document.writeln"
+      - "window.location"
+      - "window.open"
+      - "eval("
+      - "alert("
+      - "confirm("
+      - "prompt("
+      - "String.fromCharCode"
+      # Encoded XSS
+      - "&#60;script"
+      - "%3Cscript"
+      - "%3cscript"
+      - "&#x3C;script"
+      - "&#x3c;script"
+      # CSS-based XSS
+      - "expression("
+      - "url(javascript:"
+      - "@import"
+      # Data URIs
+      - "data:text/html"
+      - "data:image/svg+xml"
     action: block
     message: XSS pattern detected
+
+  # Command Injection Detection
   - id: cmd_injection_basic
     type: contains
     patterns:
+      # Unix command injection
       - "; rm -rf"
-      - "|| ls"
+      - "; rm -f"
+      - "; ls"
+      - "; cat"
+      - "; whoami"
+      - "; id"
+      - "; uname"
+      - "; ps"
+      - "; kill"
+      - "| ls"
+      - "| cat"
+      - "| whoami"
+      - "| id"
       - "| cat /etc/passwd"
+      - "| cat /etc/shadow"
+      - "|| ls"
+      - "|| cat"
+      - "&& ls"
+      - "&& cat"
+      # Backticks and command substitution
       - "`whoami`"
+      - "`id`"
       - "$(whoami)"
+      - "$(id)"
+      - "${whoami}"
+      - "${id}"
+      # Windows command injection
+      - "; dir"
+      - "; type"
+      - "; del"
+      - "; copy"
+      - "; move"
+      - "| dir"
+      - "| type"
+      - "| del"
+      - "| copy"
+      - "|| dir"
+      - "&& dir"
+      # Path traversal attempts
+      - "../"
+      - "..\\"
+      - "..%2f"
+      - "..%5c"
+      - "%2e%2e%2f"
+      - "%2e%2e%5c"
+      - "....//"
+      - "....\\\\"
+      - "/etc/passwd"
+      - "/etc/shadow"
+      - "c:\\windows\\system32"
+      - "c:\\windows\\win.ini"
+      # File inclusion
+      - "file://"
+      - "file:///"
+      - "php://"
+      - "expect://"
+      - "data://"
     action: block
     message: Command injection pattern detected
 
+  # Path Traversal Detection
+  - id: path_traversal
+    type: contains
+    patterns:
+      - "../"
+      - "..\\"
+      - "..%2f"
+      - "..%5c"
+      - "%2e%2e%2f"
+      - "%2e%2e%5c"
+      - "....//"
+      - "....\\\\"
+      - "/etc/passwd"
+      - "/etc/shadow"
+      - "/proc/self/environ"
+      - "c:\\windows\\system32"
+      - "c:\\windows\\win.ini"
+      - "boot.ini"
+    action: block
+    message: Path traversal pattern detected
+
+  # LDAP Injection
+  - id: ldap_injection
+    type: contains
+    patterns:
+      - ")(&"
+      - ")(|"
+      - ")(!"
+      - "*)(&"
+      - "*)(|"
+      - ")(cn="
+      - ")(uid="
+    action: block
+    message: LDAP injection pattern detected
+
+  # XML/XXE Injection
+  - id: xxe_injection
+    type: contains
+    patterns:
+      - "<?xml"
+      - "<!DOCTYPE"
+      - "<!ENTITY"
+      - "SYSTEM"
+      - "PUBLIC"
+      - "file://"
+      - "http://"
+      - "ftp://"
+      - "expect://"
+      - "php://"
+    action: block
+    message: XXE injection pattern detected
+
+  # NoSQL Injection
+  - id: nosql_injection
+    type: contains
+    patterns:
+      - "$ne"
+      - "$gt"
+      - "$lt"
+      - "$gte"
+      - "$lte"
+      - "$in"
+      - "$nin"
+      - "$or"
+      - "$and"
+      - "$where"
+      - "$regex"
+      - "{$ne:"
+      - "{$gt:"
+      - "{$or:"
+    action: block
+    message: NoSQL injection pattern detected
+
+  # Server-Side Template Injection
+  - id: ssti_injection
+    type: contains
+    patterns:
+      - "${"
+      - "${{"
+      - "#{"
+      - "{{"
+      - "{%"
+      - "<%"
+      - "${7*7}"
+      - "${jndi:"
+      - "${java:"
+    action: block
+    message: Server-side template injection pattern detected
+
+  # Regex patterns for advanced detection
+  - id: sql_injection_regex
+    type: regex
+    patterns:
+      - "(['\"])\\s*(or|and|union)\\s+.*\\s*=\\s*.*\\1"
+      - "(['\"])\\s*(or|and)\\s+.*\\s*=\\s*\\1"
+      - "(['\"])\\s*or\\s+['\"]?\\d+['\"]?\\s*=\\s*['\"]?\\d+"
+      - "union\\s+.*select"
+      - "select\\s+.*from"
+      - "insert\\s+into"
+      - "delete\\s+from"
+      - "update\\s+.*set"
+      - "drop\\s+table"
+      - "exec\\s*\\("
+      - "execute\\s*\\("
+    action: block
+    message: SQL injection pattern detected (regex)
+
+  - id: xss_regex
+    type: regex
+    patterns:
+      - "<script[^>]*>.*</script>"
+      - "<img[^>]*on\\w+\\s*="
+      - "<svg[^>]*on\\w+\\s*="
+      - "<body[^>]*on\\w+\\s*="
+      - "<iframe[^>]*src\\s*=\\s*['\"]?javascript:"
+      - "javascript\\s*:"
+      - "on\\w+\\s*=\\s*['\"]?[^'\"]*['\"]?"
+      - "eval\\s*\\("
+      - "expression\\s*\\("
+    action: block
+    message: XSS pattern detected (regex)

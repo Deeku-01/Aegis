@@ -1,8 +1,8 @@
 from fastapi import Request
-from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 import time
 from collections import defaultdict
+from app.utils.ip_extractor import get_client_ip
 
 
 class RateLimiter:
@@ -16,7 +16,7 @@ class RateLimiter:
         pass
 
     async def check(self, request: Request) -> None:
-        key = get_remote_address(request)
+        key = get_client_ip(request)
         now = time.time()
         
         window_start = now - self.per_seconds

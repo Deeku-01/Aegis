@@ -1,162 +1,822 @@
-<!doctype html>
-<html>
+<!DOCTYPE html>
+<html lang="en">
 <head>
-  <meta charset="utf-8">
-  <title>WAF Dashboard</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <style>
-    body { font-family: Arial, sans-serif; margin: 20px; }
-    h1 { color: #333; }
-    section { margin: 30px 0; padding: 20px; border: 1px solid #ddd; border-radius: 5px; }
-    h2 { margin-top: 0; color: #555; }
-    canvas { max-height: 400px; }
-    #logs { background: #f5f5f5; padding: 10px; border-radius: 3px; overflow-x: auto; max-height: 400px; }
-    .charts-container { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-    @media (max-width: 1200px) { .charts-container { grid-template-columns: 1fr; } }
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WAF Security Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: #0f1419;
+            color: #e4e4e4;
+            padding: 24px;
+            min-height: 100vh;
+            line-height: 1.5;
+        }
+
+        .header {
+            background: #1a1f2e;
+            padding: 24px 32px;
+            border-radius: 8px;
+            margin-bottom: 24px;
+            border: 1px solid #2a2f3e;
+        }
+
+        .header h1 {
+            color: #ffffff;
+            font-size: 24px;
+            font-weight: 600;
+            margin-bottom: 8px;
+        }
+
+        .header p {
+            color: #8b8b8b;
+            font-size: 13px;
+        }
+
+        .status-indicator {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 8px;
+            background: #2ecc71;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .metric-card {
+            background: #1a1f2e;
+            padding: 20px;
+            border-radius: 8px;
+            border: 1px solid #2a2f3e;
+        }
+
+        .metric-label {
+            color: #8b8b8b;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+            font-weight: 500;
+        }
+
+        .metric-value {
+            color: #ffffff;
+            font-size: 28px;
+            font-weight: 600;
+        }
+
+        .metric-card.blocked .metric-value {
+            color: #ff4757;
+        }
+
+        .metric-card.allowed .metric-value {
+            color: #2ecc71;
+        }
+
+        .charts-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .chart-container {
+            background: #1a1f2e;
+            padding: 20px;
+            border-radius: 8px;
+            border: 1px solid #2a2f3e;
+        }
+
+        .chart-container h3 {
+            color: #ffffff;
+            margin-bottom: 16px;
+            font-size: 14px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .chart-wrapper {
+            position: relative;
+            height: 280px;
+        }
+
+        .main-grid {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        @media (max-width: 1200px) {
+            .main-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .panel {
+            background: #1a1f2e;
+            padding: 20px;
+            border-radius: 8px;
+            border: 1px solid #2a2f3e;
+        }
+
+        .panel h3 {
+            color: #ffffff;
+            margin-bottom: 16px;
+            font-size: 14px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .controls-panel {
+            background: #1a1f2e;
+            padding: 20px;
+            border-radius: 8px;
+            border: 1px solid #2a2f3e;
+            margin-bottom: 24px;
+        }
+
+        .controls-panel h3 {
+            color: #ffffff;
+            margin-bottom: 12px;
+            font-size: 14px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .controls-panel p {
+            color: #8b8b8b;
+            font-size: 12px;
+            margin-bottom: 16px;
+        }
+
+        .toggle-group {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 12px;
+        }
+
+        .toggle-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px;
+            background: #252a39;
+            border-radius: 6px;
+            border: 1px solid #2a2f3e;
+        }
+
+        .toggle-label {
+            color: #e4e4e4;
+            font-size: 13px;
+            font-weight: 400;
+        }
+
+        .toggle-switch {
+            position: relative;
+            width: 44px;
+            height: 24px;
+        }
+
+        .toggle-switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #3a3f4e;
+            transition: 0.3s;
+            border-radius: 24px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: #ffffff;
+            transition: 0.3s;
+            border-radius: 50%;
+        }
+
+        input:checked + .slider {
+            background-color: #00a8ff;
+        }
+
+        input:checked + .slider:before {
+            transform: translateX(20px);
+        }
+
+        .logs-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+
+        .logs-table th {
+            background: #252a39;
+            color: #ffffff;
+            padding: 10px;
+            text-align: left;
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 10px;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid #2a2f3e;
+        }
+
+        .logs-table td {
+            padding: 10px;
+            border-bottom: 1px solid #2a2f3e;
+            color: #b8b8b8;
+        }
+
+        .logs-table tbody {
+            max-height: 500px;
+            overflow-y: auto;
+            display: block;
+        }
+
+        .logs-table thead, .logs-table tbody tr {
+            display: table;
+            width: 100%;
+            table-layout: fixed;
+        }
+
+        .log-row.blocked {
+            background: rgba(255, 71, 87, 0.1);
+            border-left: 2px solid #ff4757;
+        }
+
+        .log-row.allowed {
+            background: rgba(46, 204, 113, 0.1);
+            border-left: 2px solid #2ecc71;
+        }
+
+        .log-row.rate-limited {
+            background: rgba(255, 193, 7, 0.1);
+            border-left: 2px solid #ffc107;
+        }
+
+        .ip-address {
+            font-family: 'Courier New', monospace;
+            color: #00a8ff;
+            font-size: 11px;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .badge.banned {
+            background: #ff4757;
+            color: white;
+        }
+
+        .badge.active {
+            background: #2ecc71;
+            color: white;
+        }
+
+        .offender-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px;
+            margin-bottom: 8px;
+            background: #252a39;
+            border-radius: 6px;
+            border: 1px solid #2a2f3e;
+        }
+
+        .offender-info {
+            flex: 1;
+        }
+
+        .offender-ip {
+            font-family: 'Courier New', monospace;
+            color: #00a8ff;
+            font-weight: 500;
+            margin-bottom: 4px;
+            font-size: 13px;
+        }
+
+        .offender-violations {
+            color: #8b8b8b;
+            font-size: 11px;
+        }
+
+        .btn-ban, .btn-unban {
+            background: #ff4757;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 11px;
+            font-weight: 500;
+            transition: background 0.2s;
+            margin-left: 8px;
+        }
+
+        .btn-unban {
+            background: #2ecc71;
+        }
+
+        .btn-ban:hover {
+            background: #ff3838;
+        }
+
+        .btn-unban:hover {
+            background: #27ae60;
+        }
+
+        .btn-ban:disabled {
+            background: #3a3f4e;
+            cursor: not-allowed;
+        }
+
+        .loading {
+            text-align: center;
+            color: #8b8b8b;
+            padding: 20px;
+            font-size: 12px;
+        }
+    </style>
 </head>
 <body>
-  <h1>WAF Dashboard</h1>
-  
-  <div class="charts-container">
-    <section>
-      <h2>Traffic Over Time</h2>
-      <canvas id="trafficChart"></canvas>
-    </section>
-    
-    <section>
-      <h2>Allowed vs Blocked Requests</h2>
-      <canvas id="decisionChart"></canvas>
-    </section>
-    
-    <section>
-      <h2>Attack Type Distribution</h2>
-      <canvas id="attackChart"></canvas>
-    </section>
-    
-    <section>
-      <h2>Top IP Offenders</h2>
-      <canvas id="ipChart"></canvas>
-    </section>
-  </div>
-  
-  <section>
-    <h2>Recent Logs</h2>
-    <pre id="logs"></pre>
-  </section>
-  
-  <script>
-    async function loadMetrics() {
-      const res = await fetch('/dashboard/metrics');
-      return res.json();
-    }
-    
-    async function loadTraffic() {
-      const res = await fetch('/dashboard/traffic');
-      return res.json();
-    }
-    
-    async function loadAttacks() {
-      const res = await fetch('/dashboard/attacks');
-      return res.json();
-    }
-    
-    async function loadTopIPs() {
-      const res = await fetch('/dashboard/top_ips');
-      return res.json();
-    }
-    
-    async function loadLogs() {
-      const res = await fetch('/dashboard/logs');
-      return res.json();
-    }
-    
-    async function render() {
-      const metrics = await loadMetrics();
-      const traffic = await loadTraffic();
-      const attacks = await loadAttacks();
-      const topIPs = await loadTopIPs();
-      const logs = await loadLogs();
-      
-      const decisionCtx = document.getElementById('decisionChart');
-      const decisionLabels = Object.keys(metrics.counts || {});
-      const decisionData = decisionLabels.map(l => metrics.counts[l]);
-      new Chart(decisionCtx, {
-        type: 'bar',
-        data: {
-          labels: decisionLabels,
-          datasets: [{
-            label: 'Requests',
-            data: decisionData,
-            backgroundColor: ['rgba(75,192,192,0.5)', 'rgba(255,99,132,0.5)']
-          }]
-        },
-        options: { responsive: true, maintainAspectRatio: true }
-      });
-      
-      const trafficCtx = document.getElementById('trafficChart');
-      const trafficLabels = traffic.data.map(d => d.time);
-      const trafficData = traffic.data.map(d => d.count);
-      new Chart(trafficCtx, {
-        type: 'line',
-        data: {
-          labels: trafficLabels,
-          datasets: [{
-            label: 'Requests',
-            data: trafficData,
-            borderColor: 'rgba(54,162,235,1)',
-            backgroundColor: 'rgba(54,162,235,0.1)',
-            tension: 0.1
-          }]
-        },
-        options: { responsive: true, maintainAspectRatio: true }
-      });
-      
-      const attackCtx = document.getElementById('attackChart');
-      const attackLabels = Object.keys(attacks.data || {});
-      const attackData = attackLabels.map(l => attacks.data[l]);
-      new Chart(attackCtx, {
-        type: 'doughnut',
-        data: {
-          labels: attackLabels,
-          datasets: [{
-            label: 'Attacks',
-            data: attackData,
-            backgroundColor: [
-              'rgba(255,99,132,0.5)',
-              'rgba(255,159,64,0.5)',
-              'rgba(255,205,86,0.5)',
-              'rgba(75,192,192,0.5)',
-              'rgba(54,162,235,0.5)',
-              'rgba(153,102,255,0.5)'
-            ]
-          }]
-        },
-        options: { responsive: true, maintainAspectRatio: true }
-      });
-      
-      const ipCtx = document.getElementById('ipChart');
-      const ipLabels = Object.keys(topIPs.data || {});
-      const ipData = ipLabels.map(l => topIPs.data[l]);
-      new Chart(ipCtx, {
-        type: 'bar',
-        data: {
-          labels: ipLabels,
-          datasets: [{
-            label: 'Blocked Requests',
-            data: ipData,
-            backgroundColor: 'rgba(255,99,132,0.5)'
-          }]
-        },
-        options: { responsive: true, maintainAspectRatio: true, indexAxis: 'y' }
-      });
-      
-      document.getElementById('logs').textContent = JSON.stringify(logs, null, 2);
-    }
-    
-    render();
-    setInterval(render, 5000);
-  </script>
+    <div class="header">
+        <h1>WAF Security Dashboard</h1>
+        <p><span class="status-indicator"></span>Real-time monitoring active • Auto-refresh every 2 seconds</p>
+    </div>
+
+    <!-- Key Metrics Cards -->
+    <div class="metrics-grid">
+        <div class="metric-card">
+            <div class="metric-label">Total Requests</div>
+            <div class="metric-value" id="total-requests">0</div>
+        </div>
+        <div class="metric-card allowed">
+            <div class="metric-label">Allowed Requests</div>
+            <div class="metric-value" id="allowed-requests">0</div>
+        </div>
+        <div class="metric-card blocked">
+            <div class="metric-label">Blocked Attacks</div>
+            <div class="metric-value" id="blocked-requests">0</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">Rate-Limited</div>
+            <div class="metric-value" id="rate-limited">0</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">Active Banned IPs</div>
+            <div class="metric-value" id="banned-ips">0</div>
+        </div>
+    </div>
+
+    <!-- Attack Phase Controls -->
+    <div class="controls-panel">
+        <h3>Attack Phase Controls</h3>
+        <p>Toggle phases ON to block attacks • Toggle OFF to allow attacks through (for testing)</p>
+        <div class="toggle-group">
+            <div class="toggle-item">
+                <span class="toggle-label">Phase 1: Normal Traffic</span>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="toggle-phase-normal" checked>
+                    <span class="slider"></span>
+                </label>
+            </div>
+            <div class="toggle-item">
+                <span class="toggle-label">Phase 2: SQL Injection</span>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="toggle-phase-sqli" checked>
+                    <span class="slider"></span>
+                </label>
+            </div>
+            <div class="toggle-item">
+                <span class="toggle-label">Phase 3: XSS Attacks</span>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="toggle-phase-xss" checked>
+                    <span class="slider"></span>
+                </label>
+            </div>
+            <div class="toggle-item">
+                <span class="toggle-label">Phase 4: Rate Limit Flood</span>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="toggle-phase-rate-limit" checked>
+                    <span class="slider"></span>
+                </label>
+            </div>
+            <div class="toggle-item">
+                <span class="toggle-label">Phase 5: Bot Behavior</span>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="toggle-phase-bot" checked>
+                    <span class="slider"></span>
+                </label>
+            </div>
+            <div class="toggle-item">
+                <span class="toggle-label">Phase 6: Mixed Attacks</span>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="toggle-phase-mixed" checked>
+                    <span class="slider"></span>
+                </label>
+            </div>
+            <div class="toggle-item">
+                <span class="toggle-label">Phase 7: POST Attacks</span>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="toggle-phase-post" checked>
+                    <span class="slider"></span>
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="charts-grid">
+        <div class="chart-container">
+            <h3>Blocked vs Allowed</h3>
+            <div class="chart-wrapper">
+                <canvas id="decisionChart"></canvas>
+            </div>
+        </div>
+        <div class="chart-container">
+            <h3>Attack Types Distribution</h3>
+            <div class="chart-wrapper">
+                <canvas id="attackChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content Grid -->
+    <div class="main-grid">
+        <!-- Attack Feed -->
+        <div class="panel">
+            <h3>Live Attack Feed</h3>
+            <div style="overflow-x: auto; max-height: 500px;">
+                <table class="logs-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 140px;">Timestamp</th>
+                            <th style="width: 140px;">Source IP</th>
+                            <th style="width: 200px;">Path</th>
+                            <th style="width: 120px;">Module</th>
+                            <th style="width: 80px;">Action</th>
+                            <th style="width: 150px;">Reason</th>
+                        </tr>
+                    </thead>
+                    <tbody id="logs-body">
+                        <tr><td colspan="6" class="loading">Loading logs...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Top Offenders -->
+        <div class="panel">
+            <h3>Top Offenders</h3>
+            <div id="offenders-list">
+                <div class="loading">Loading offenders...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Chart instances
+        let decisionChart, attackChart;
+
+        // Initialize charts
+        function initCharts() {
+            const decisionCtx = document.getElementById('decisionChart').getContext('2d');
+            decisionChart = new Chart(decisionCtx, {
+                type: 'bar',
+                data: {
+                    labels: ['Allowed', 'Blocked'],
+                    datasets: [{
+                        data: [0, 0],
+                        backgroundColor: ['#2ecc71', '#ff4757'],
+                        borderColor: ['#27ae60', '#ee5a6f'],
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        y: { 
+                            beginAtZero: true, 
+                            grid: { color: '#2a2f3e' }, 
+                            ticks: { color: '#8b8b8b', font: { size: 11 } }
+                        },
+                        x: { 
+                            grid: { display: false }, 
+                            ticks: { color: '#8b8b8b', font: { size: 11 } }
+                        }
+                    }
+                }
+            });
+
+            const attackCtx = document.getElementById('attackChart').getContext('2d');
+            attackChart = new Chart(attackCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        data: [],
+                        backgroundColor: [
+                            '#ff4757', '#ff6348', '#ffa502', '#ffc107',
+                            '#00a8ff', '#5f27cd', '#00d2d3', '#ff6b81'
+                        ]
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { 
+                            position: 'bottom', 
+                            labels: { 
+                                color: '#8b8b8b', 
+                                padding: 12,
+                                font: { size: 11 }
+                            } 
+                        }
+                    }
+                }
+            });
+        }
+
+        // Load metrics
+        async function loadMetrics() {
+            try {
+                const res = await fetch('/api/metrics');
+                const data = await res.json();
+                
+                document.getElementById('total-requests').textContent = data.total_requests.toLocaleString();
+                document.getElementById('allowed-requests').textContent = data.allowed_requests.toLocaleString();
+                document.getElementById('blocked-requests').textContent = data.blocked_requests.toLocaleString();
+                document.getElementById('rate-limited').textContent = data.rate_limited_requests.toLocaleString();
+                document.getElementById('banned-ips').textContent = data.active_banned_ips.toLocaleString();
+                
+                // Update decision chart
+                decisionChart.data.datasets[0].data = [data.allowed_requests, data.blocked_requests];
+                decisionChart.update('none');
+            } catch (e) {
+                console.error('Error loading metrics:', e);
+            }
+        }
+
+        // Load attack stats
+        async function loadAttackStats() {
+            try {
+                const res = await fetch('/api/attack-stats');
+                const data = await res.json();
+                
+                const attackTypes = data.attack_types || {};
+                const labels = Object.keys(attackTypes);
+                const values = Object.values(attackTypes);
+                
+                attackChart.data.labels = labels;
+                attackChart.data.datasets[0].data = values;
+                attackChart.update('none');
+            } catch (e) {
+                console.error('Error loading attack stats:', e);
+            }
+        }
+
+        // Load logs
+        async function loadLogs() {
+            try {
+                const res = await fetch('/api/logs?limit=30');
+                const logs = await res.json();
+                
+                const tbody = document.getElementById('logs-body');
+                if (logs.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="6" class="loading">No logs yet</td></tr>';
+                    return;
+                }
+                
+                tbody.innerHTML = logs.map(log => {
+                    const rowClass = log.decision === 'blocked' ? 'blocked' : 
+                                    log.reason === 'rate_limit' ? 'rate-limited' : 'allowed';
+                    const actionBadge = log.decision === 'blocked' ? 
+                        '<span style="color: #ff4757; font-weight: 600;">BLOCK</span>' :
+                        '<span style="color: #2ecc71; font-weight: 600;">ALLOW</span>';
+                    
+                    return `
+                        <tr class="log-row ${rowClass}">
+                            <td>${new Date(log.timestamp).toLocaleTimeString()}</td>
+                            <td><span class="ip-address">${log.ip}</span></td>
+                            <td style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${log.path}</td>
+                            <td>${log.reason || 'N/A'}</td>
+                            <td>${actionBadge}</td>
+                            <td>${log.reason || 'OK'}</td>
+                        </tr>
+                    `;
+                }).join('');
+            } catch (e) {
+                console.error('Error loading logs:', e);
+            }
+        }
+
+        // Load top offenders
+        async function loadOffenders() {
+            try {
+                const res = await fetch('/api/top-offenders?limit=10');
+                const data = await res.json();
+                
+                const container = document.getElementById('offenders-list');
+                if (!data.offenders || data.offenders.length === 0) {
+                    container.innerHTML = '<div class="loading">No offenders yet</div>';
+                    return;
+                }
+                
+                container.innerHTML = data.offenders.map(offender => {
+                    const statusClass = offender.status === 'Banned' ? 'banned' : 'active';
+                    return `
+                        <div class="offender-item">
+                            <div class="offender-info">
+                                <div class="offender-ip">${offender.ip}</div>
+                                <div class="offender-violations">${offender.violations} violations</div>
+                            </div>
+                            <div>
+                                <span class="badge ${statusClass}">${offender.status}</span>
+                                ${offender.status === 'Banned' 
+                                    ? `<button class="btn-unban" onclick="unbanIP('${offender.ip}')">Unban</button>`
+                                    : `<button class="btn-ban" onclick="banIP('${offender.ip}')">Ban</button>`
+                                }
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } catch (e) {
+                console.error('Error loading offenders:', e);
+            }
+        }
+
+        // Load phase toggles
+        async function loadPhaseToggles() {
+            try {
+                const res = await fetch('/api/toggle-phase');
+                const phases = await res.json();
+                
+                document.getElementById('toggle-phase-normal').checked = phases.phase_normal !== false;
+                document.getElementById('toggle-phase-sqli').checked = phases.phase_sqli !== false;
+                document.getElementById('toggle-phase-xss').checked = phases.phase_xss !== false;
+                document.getElementById('toggle-phase-rate-limit').checked = phases.phase_rate_limit !== false;
+                document.getElementById('toggle-phase-bot').checked = phases.phase_bot !== false;
+                document.getElementById('toggle-phase-mixed').checked = phases.phase_mixed !== false;
+                document.getElementById('toggle-phase-post').checked = phases.phase_post !== false;
+            } catch (e) {
+                console.error('Error loading phase toggles:', e);
+            }
+        }
+
+        // Toggle phase
+        async function togglePhase(phase, enabled) {
+            try {
+                const res = await fetch('/api/toggle-phase', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ phase, enabled })
+                });
+                const result = await res.json();
+                console.log(`Phase ${phase} ${enabled ? 'enabled (attacks blocked)' : 'disabled (attacks allowed)'}`);
+            } catch (e) {
+                console.error('Error toggling phase:', e);
+            }
+        }
+
+        // Ban IP manually
+        async function banIP(ip) {
+            if (!confirm(`Ban IP ${ip}?`)) return;
+            
+            try {
+                const res = await fetch('/api/ban-ip', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ip, reason: 'manual_ban', duration_seconds: 3600 })
+                });
+                const result = await res.json();
+                if (result.success) {
+                    alert(`IP ${ip} banned successfully`);
+                    loadOffenders();
+                    loadMetrics();
+                }
+            } catch (e) {
+                console.error('Error banning IP:', e);
+                alert('Failed to ban IP');
+            }
+        }
+
+        // Unban IP manually
+        async function unbanIP(ip) {
+            if (!confirm(`Unban IP ${ip}?`)) return;
+            
+            try {
+                const res = await fetch('/api/unban-ip', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ip })
+                });
+                const result = await res.json();
+                if (result.success) {
+                    alert(`IP ${ip} unbanned successfully`);
+                    loadOffenders();
+                    loadMetrics();
+                } else {
+                    alert(result.message || 'Failed to unban IP');
+                }
+            } catch (e) {
+                console.error('Error unbanning IP:', e);
+                alert('Failed to unban IP');
+            }
+        }
+
+        // Make functions available globally
+        window.banIP = banIP;
+        window.unbanIP = unbanIP;
+
+        // Setup phase toggle listeners
+        document.getElementById('toggle-phase-normal').addEventListener('change', (e) => {
+            togglePhase('phase_normal', e.target.checked);
+        });
+        document.getElementById('toggle-phase-sqli').addEventListener('change', (e) => {
+            togglePhase('phase_sqli', e.target.checked);
+        });
+        document.getElementById('toggle-phase-xss').addEventListener('change', (e) => {
+            togglePhase('phase_xss', e.target.checked);
+        });
+        document.getElementById('toggle-phase-rate-limit').addEventListener('change', (e) => {
+            togglePhase('phase_rate_limit', e.target.checked);
+        });
+        document.getElementById('toggle-phase-bot').addEventListener('change', (e) => {
+            togglePhase('phase_bot', e.target.checked);
+        });
+        document.getElementById('toggle-phase-mixed').addEventListener('change', (e) => {
+            togglePhase('phase_mixed', e.target.checked);
+        });
+        document.getElementById('toggle-phase-post').addEventListener('change', (e) => {
+            togglePhase('phase_post', e.target.checked);
+        });
+
+        // Refresh all data
+        async function refreshAll() {
+            await Promise.all([
+                loadMetrics(),
+                loadAttackStats(),
+                loadLogs(),
+                loadOffenders(),
+                loadPhaseToggles()
+            ]);
+        }
+
+        // Initialize
+        initCharts();
+        loadPhaseToggles();
+        refreshAll();
+        
+        // Auto-refresh every 2 seconds
+        setInterval(refreshAll, 2000);
+    </script>
 </body>
 </html>
-
